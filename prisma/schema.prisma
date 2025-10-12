@@ -1,0 +1,449 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String?   // NULL for OAuth-only users
+  firstName     String?
+  lastName      String?
+  avatarUrl     String?
+  emailVerified Boolean   @default(false)
+  phone         String?
+  timezone      String    @default("UTC")
+  locale        String    @default("en")
+  metadata      String    @default("{}")
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  userBusinesses UserBusiness[]
+  staff         Staff[]
+
+  @@map("users")
+}
+
+// OAuth accounts
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refreshToken      String?
+  accessToken       String?
+  expiresAt         Int?
+  tokenType         String?
+  scope             String?
+  idToken           String?
+  sessionState      String?
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+// User sessions
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// Email verification tokens
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// Business Structure
+model Business {
+  id                 String    @id @default(cuid())
+  name               String
+  slug               String    @unique
+  description        String?
+  industry           String?
+  website            String?
+  phone              String?
+  email              String?
+  logoUrl            String?
+  timezone           String    @default("UTC")
+  currency           String    @default("USD")
+  subscriptionTier   String    @default("free")
+  subscriptionExpires DateTime?
+  settings           String    @default("{}")
+  isActive           Boolean   @default(true)
+
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  // Relations
+  userBusinesses     UserBusiness[]
+  locations          Location[]
+  customers          Customer[]
+  businessMetrics    BusinessMetrics[]
+
+  @@map("businesses")
+}
+
+// User access to businesses
+model UserBusiness {
+  userId      String
+  businessId  String
+  role        String  @default("owner") // owner, admin, staff, viewer
+  permissions String  @default("{}")
+  invitedBy   String?
+  invitedAt   DateTime?
+  acceptedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([userId, businessId])
+  @@map("user_businesses")
+}
+
+// Business locations/branches
+model Location {
+  id          String  @id @default(cuid())
+  businessId  String
+  name        String
+  description String?
+  address     String?
+  city        String?
+  state       String?
+  postalCode  String?
+  country     String?
+  phone       String?
+  email       String?
+  timezone    String?
+  coordinates String? // "lat,lng" format
+  settings    String  @default("{}")
+  isActive    Boolean @default(true)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  services    Service[]
+  staff       Staff[]
+  bookings    Booking[]
+
+  @@map("locations")
+}
+
+// Services offered by locations
+model Service {
+  id                    String  @id @default(cuid())
+  locationId            String
+  name                  String
+  description           String?
+  durationMinutes       Int
+  bufferMinutes         Int     @default(0)
+  priceCents            Int     @default(0)
+  depositCents          Int     @default(0)
+  color                 String  @default("#3B82F6")
+  category              String?
+  maxAdvanceDays        Int?
+  minAdvanceHours       Int     @default(0)
+  maxParticipants       Int     @default(1)
+  requiresApproval      Boolean @default(false)
+  onlineBookingEnabled  Boolean @default(true)
+  settings              String  @default("{}")
+  isActive              Boolean @default(true)
+  sortOrder             Int     @default(0)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  location              Location      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  staffServices         StaffService[]
+  bookings              Booking[]
+  waitlistEntries       WaitlistEntry[]
+  serviceMetrics        ServiceMetrics[]
+
+  @@map("services")
+}
+
+// Staff members who provide services
+model Staff {
+  id               String  @id @default(cuid())
+  locationId       String
+  userId           String? // linked user account
+  name             String
+  email            String?
+  phone            String?
+  title            String?
+  bio              String?
+  avatarUrl        String?
+  color            String  @default("#10B981")
+  hourlyRateCents  Int?
+  commissionRate   Float?
+  isBookable       Boolean @default(true)
+  isActive         Boolean @default(true)
+  settings         String  @default("{}")
+  sortOrder        Int     @default(0)
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  location         Location           @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  user             User?              @relation(fields: [userId], references: [id])
+  staffServices    StaffService[]
+  bookings         Booking[]
+  availability     AvailabilityRule[]
+  exceptions       AvailabilityException[]
+  waitlistEntries  WaitlistEntry[]
+
+  @@map("staff")
+}
+
+// Which staff members can provide which services
+model StaffService {
+  staffId           String
+  serviceId         String
+  isPrimary         Boolean @default(false)
+  priceOverrideCents Int?
+  createdAt         DateTime @default(now())
+
+  staff   Staff   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, serviceId])
+  @@map("staff_services")
+}
+
+// Regular weekly availability patterns
+model AvailabilityRule {
+  id             String  @id @default(cuid())
+  staffId        String
+  dayOfWeek      Int     // 0-6, Sunday = 0
+  startTime      String  // "09:00"
+  endTime        String  // "17:00"
+  isAvailable    Boolean @default(true)
+  breakStartTime String?
+  breakEndTime   String?
+  createdAt      DateTime @default(now())
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@map("availability_rules")
+}
+
+// One-time availability exceptions
+model AvailabilityException {
+  id          String   @id @default(cuid())
+  staffId     String
+  date        DateTime
+  startTime   String?  // NULL means unavailable all day
+  endTime     String?
+  isAvailable Boolean  @default(false)
+  reason      String?  // holiday, sick, vacation, etc.
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@map("availability_exceptions")
+}
+
+// Customer profiles
+model Customer {
+  id                        String    @id @default(cuid())
+  businessId                String
+  email                     String?
+  phone                     String?
+  firstName                 String?
+  lastName                  String?
+  dateOfBirth               DateTime?
+  gender                    String?
+  address                   String?
+  city                      String?
+  state                     String?
+  postalCode                String?
+  country                   String?
+  notes                     String?   // staff notes
+  tags                      String?   // comma-separated
+  preferredLanguage         String    @default("en")
+  communicationPreferences  String    @default("{}")
+  marketingOptIn            Boolean   @default(false)
+  noShowCount               Int       @default(0)
+  lateCancellationCount     Int       @default(0)
+  totalBookings             Int       @default(0)
+  totalSpentCents           Int       @default(0)
+  averageRating             Float?
+  lastVisitDate             DateTime?
+  referralSource            String?
+  customFields              String    @default("{}")
+  isActive                  Boolean   @default(true)
+
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  // Relations
+  business                  Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookings                  Booking[]
+  customerPreferences       CustomerPreference[]
+  waitlistEntries           WaitlistEntry[]
+
+  @@map("customers")
+}
+
+// Customer preferences and history
+model CustomerPreference {
+  id           String @id @default(cuid())
+  customerId   String
+  staffId      String?
+  serviceId    String?
+  preferenceType String // preferred_staff, preferred_time, etc.
+  preferenceValue String
+  createdAt    DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_preferences")
+}
+
+// Main bookings table
+model Booking {
+  id                 String    @id @default(cuid())
+  businessId         String
+  locationId         String
+  customerId         String
+  serviceId          String
+  staffId            String
+  startTime          DateTime
+  endTime            DateTime
+  timezone           String
+  status             String    @default("confirmed") // confirmed, cancelled, completed, no_show, rescheduled, pending
+  cancellationReason String?
+  cancelledAt        DateTime?
+  cancelledBy        String?
+  priceCents         Int       @default(0)
+  depositPaidCents   Int       @default(0)
+  paymentStatus      String    @default("pending") // pending, paid, partial, refunded, failed
+  bookingSource      String    @default("online") // online, phone, walk_in, api
+  customerNotes      String?
+  staffNotes         String?
+  reminderSentAt     DateTime?
+  confirmationSentAt DateTime?
+  rating             Int?      // 1-5
+  review             String?
+  reviewDate         DateTime?
+  metadata           String    @default("{}")
+
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  // Relations
+  location           Location        @relation(fields: [locationId], references: [id])
+  customer           Customer        @relation(fields: [customerId], references: [id])
+  service            Service         @relation(fields: [serviceId], references: [id])
+  staff              Staff           @relation(fields: [staffId], references: [id])
+  bookingHistory     BookingHistory[]
+
+  @@map("bookings")
+}
+
+// Booking history for audit trail
+model BookingHistory {
+  id         String   @id @default(cuid())
+  bookingId  String
+  changedBy  String?
+  changeType String   // created, updated, cancelled, completed
+  oldValues  String?
+  newValues  String?
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("booking_history")
+}
+
+// Waitlist for fully booked times
+model WaitlistEntry {
+  id                 String    @id @default(cuid())
+  customerId         String
+  serviceId          String
+  staffId            String?
+  preferredStartTime DateTime
+  preferredEndTime   DateTime?
+  flexibleTiming     Boolean   @default(false)
+  notificationSent   Boolean   @default(false)
+  expiresAt          DateTime?
+  createdAt          DateTime  @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  staff    Staff?   @relation(fields: [staffId], references: [id])
+
+  @@map("waitlist_entries")
+}
+
+// Business metrics snapshots
+model BusinessMetrics {
+  id                     String   @id @default(cuid())
+  businessId             String
+  date                   DateTime
+  totalBookings          Int      @default(0)
+  completedBookings      Int      @default(0)
+  cancelledBookings      Int      @default(0)
+  noShowBookings         Int      @default(0)
+  revenueCents           Int      @default(0)
+  newCustomers           Int      @default(0)
+  returningCustomers     Int      @default(0)
+  averageBookingValue    Int      @default(0)
+  utilizationRate        Float?
+  createdAt              DateTime @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, date])
+  @@map("business_metrics")
+}
+
+// Service performance tracking
+model ServiceMetrics {
+  id            String   @id @default(cuid())
+  serviceId     String
+  date          DateTime
+  bookingCount  Int      @default(0)
+  revenueCents  Int      @default(0)
+  averageRating Float?
+  createdAt     DateTime @default(now())
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, date])
+  @@map("service_metrics")
+}
