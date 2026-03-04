@@ -1,5 +1,5 @@
 import { Inter } from "next/font/google";
-import { type Metadata } from "next";
+import { type Metadata, type Viewport } from "next";
 
 import "@/styles/globals.css";
 import { Providers } from "./providers";
@@ -17,13 +17,19 @@ export const metadata: Metadata = {
     { rel: "apple-touch-icon", url: "/icons/icon-192x192.png" },
   ],
   manifest: "/manifest.json",
-  themeColor: "#3B82F6",
-  viewport: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
     title: "NajCalendar",
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  themeColor: "#3B82F6",
 };
 
 export default function RootLayout({

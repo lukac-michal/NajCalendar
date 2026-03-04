@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { createTRPCRouter, protectedProcedure, publicProcedure } from "@/server/api/trpc";
+import { createTRPCRouter, protectedProcedure, publicProcedure, guestProcedure } from "@/server/api/trpc";
 import { TRPCError } from "@trpc/server";
 
 export const businessRouter = createTRPCRouter({
   // Create a new business
-  create: protectedProcedure
+  create: guestProcedure
     .input(
       z.object({
         name: z.string().min(1).max(255),
@@ -34,6 +34,21 @@ export const businessRouter = createTRPCRouter({
         });
       }
 
+      // For guest users, create a temporary user record
+      let userId = ctx.session.user.id;
+      if (ctx.session.user.isGuest) {
+        // Create a temporary user for guest
+        const guestUser = await ctx.db.user.create({
+          data: {
+            id: ctx.session.user.id,
+            email: input.email || `guest-${Date.now()}@example.com`,
+            firstName: "Guest",
+            lastName: "User",
+          },
+        });
+        userId = guestUser.id;
+      }
+
       // Create business and add user as owner
       const business = await ctx.db.business.create({
         data: {
@@ -41,7 +56,7 @@ export const businessRouter = createTRPCRouter({
           slug,
           userBusinesses: {
             create: {
-              userId: ctx.session.user.id,
+              userId: userId,
               role: "owner",
             },
           },
@@ -55,7 +70,12 @@ export const businessRouter = createTRPCRouter({
     }),
 
   // Get businesses for current user
-  list: protectedProcedure.query(async ({ ctx }) => {
+  list: guestProcedure.query(async ({ ctx }) => {
+    // For guest users, return empty array
+    if (ctx.session.user.isGuest) {
+      return [];
+    }
+
     const businesses = await ctx.db.business.findMany({
       where: {
         userBusinesses: {
